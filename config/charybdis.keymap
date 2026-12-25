@@ -251,6 +251,81 @@
             mods = <(MOD_LCTL|MOD_RCTL)>;
             keep-mods = <(MOD_LCTL|MOD_RCTL)>;
         };
+
+        // L2 layer-tap for Del when Cmd/Ctrl swap (L4) is active. Mirrors lt_ctrl,
+        // but releases the Alt that L6's Alt+Tab combos hold instead of Ctrl.
+        lt_alt: layer_tap_release_alt {
+            compatible = "zmk,behavior-hold-tap";
+            display-name = "Layer-Tap (releases Alt)";
+            #binding-cells = <2>;
+            bindings = <&mo_release_alt>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <200>;
+            quick-tap-ms = <150>;
+            retro-tap;
+        };
+
+        // ponytail: releases LALT unconditionally. With no Alt held it is a no-op,
+        // but a home-row Alt (S) held across the L2 release drops early.
+        mo_release_alt: momentary_layer_release_alt {
+            compatible = "zmk,behavior-macro-one-param";
+            display-name = "Layer, then release Alt";
+            #binding-cells = <1>;
+            wait-ms = <0>;
+            tap-ms = <0>;
+            bindings
+                = <&macro_param_1to1 &macro_press &mo MACRO_PLACEHOLDER>
+                , <&macro_pause_for_release>
+                , <&macro_param_1to1 &macro_release &mo MACRO_PLACEHOLDER &kp LALT>
+                ;
+        };
+
+        // Presses Alt (left held) and taps the given key.
+        alt_then_tap: press_alt_then_tap {
+            compatible = "zmk,behavior-macro-one-param";
+            display-name = "Hold Alt, tap key";
+            #binding-cells = <1>;
+            bindings
+                = <&macro_press &kp LALT>
+                , <&macro_param_1to1 &macro_tap &kp MACRO_PLACEHOLDER>
+                ;
+        };
+
+        // First press holds Alt and taps Tab. While Alt is held, later presses
+        // only tap Tab, so Alt stays down until the L2 key is released.
+        alt_tab: alt_tab_cycle {
+            compatible = "zmk,behavior-mod-morph";
+            display-name = "Alt+Tab (holds Alt)";
+            #binding-cells = <0>;
+            bindings = <&alt_then_tap TAB>, <&kp TAB>;
+            mods = <(MOD_LALT|MOD_RALT)>;
+            keep-mods = <(MOD_LALT|MOD_RALT)>;
+        };
+
+        alt_shift_tab: alt_shift_tab_cycle {
+            compatible = "zmk,behavior-mod-morph";
+            display-name = "Alt+Shift+Tab (holds Alt)";
+            #binding-cells = <0>;
+            bindings = <&alt_then_tap LS(TAB)>, <&kp LS(TAB)>;
+            mods = <(MOD_LALT|MOD_RALT)>;
+            keep-mods = <(MOD_LALT|MOD_RALT)>;
+        };
+    };
+
+    conditional_layers {
+        compatible = "zmk,conditional-layers";
+
+        // When the Cmd/Ctrl swap toggle (L4) is active, swap L1 and L2 mods too
+        // and keep L1/L2's J/K positions from falling through to L4's swapped HRMs.
+        swap_nav_layer {
+            if-layers = <1 4>;
+            then-layer = <5>;
+        };
+
+        swap_sym_layer {
+            if-layers = <2 4>;
+            then-layer = <6>;
+        };
     };
 
     combos {
@@ -270,11 +345,11 @@
         // 100 ms window from the first key (default 50), the same as the L2 chords.
         // Typing "we" still types normally, but w shows up when you release W,
         // not after 50 ms.
-        // ponytail: lists every layer with bindings except L2; add new layers here.
+        // ponytail: lists every layer with bindings except L2/L6; add new layers here.
         tab_combo: tab_combo {
             key-positions = <0 1>;
             bindings = <&kp TAB>;
-            layers = <0 1 3>;
+            layers = <0 1 3 4 5>;
             timeout-ms = <100>;
         };
 
@@ -283,7 +358,7 @@
         shift_tab_combo: shift_tab_combo {
             key-positions = <0 1 2>;
             bindings = <&kp LS(TAB)>;
-            layers = <0 1 3>;
+            layers = <0 1 3 4 5>;
             timeout-ms = <100>;
         };
 
@@ -306,11 +381,27 @@
             timeout-ms = <100>;
         };
 
-        // Hold Del (L2), then Q+W+E+R for Alt+Esc.
+        // Same chords on L6 (L2 with Cmd/Ctrl swap active): Alt+Tab / Alt+Shift+Tab,
+        // holding Alt until Del is released.
+        alt_tab_combo: alt_tab_combo {
+            key-positions = <0 1>;
+            bindings = <&alt_tab>;
+            layers = <6>;
+            timeout-ms = <100>;
+        };
+
+        alt_shift_tab_combo: alt_shift_tab_combo {
+            key-positions = <0 1 2>;
+            bindings = <&alt_shift_tab>;
+            layers = <6>;
+            timeout-ms = <100>;
+        };
+
+        // Hold Del (L2/L6), then Q+W+E+R for Alt+Esc.
         alt_esc_combo: alt_esc_combo {
             key-positions = <0 1 2 3>;
             bindings = <&alt_esc>;
-            layers = <2>;
+            layers = <2 6>;
             timeout-ms = <100>;
         };
 
@@ -318,11 +409,11 @@
         // Order does not matter. The 30 ms window, shorter than the 50 ms
         // default, is meant to keep "'ll" rolls (I'll, we'll) as letters.
         // No require-prior-idle-ms: ; right after typing, as in "foo();", must work.
-        // Layer 0 only: on layer 2 these keys are [ and ].
+        // Base layers only (L0 and L4): on layer 2/6 these keys are [ and ].
         semicolon_combo: semicolon_combo {
             key-positions = <18 19>;
             bindings = <&kp SEMI>;
-            layers = <0>;
+            layers = <0 4>;
             timeout-ms = <30>;
         };
     };
@@ -364,36 +455,43 @@
         layer_3 {
             bindings = <
 &alt_esc     &trans  &trans  &trans  &trans    &trans         &trans         &trans         &trans  &bootloader
-&trans       &trans  &trans  &trans  &trans    &trans         &trans         &trans         &trans  &trans
+&trans       &trans  &trans  &trans  &trans    &trans         &trans         &trans         &trans  &tog 4
 &trans       &trans  &trans  &trans  &trans    &bt BT_SEL 0   &bt BT_SEL 1   &bt BT_SEL 2   &trans  &bt BT_CLR
                         &trans  &trans    &trans         &trans
             >;
         };
 
+        // Cmd/Ctrl swap base overlay (toggled by ' on L3).
+        // Swaps all Ctrl/GUI HRMs and thumb mod-tap, and switches Del's L2 hold
+        // to release Alt (for L6's Alt+Tab cycling) instead of Ctrl.
         layer_4 {
             bindings = <
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-                        &trans  &trans    &trans  &trans
+&trans  &trans  &trans        &trans         &trans          &trans  &trans         &trans         &trans  &trans
+&trans  &trans  &hml LGUI D   &hml LCTRL F   &trans          &trans  &hmr RCTRL J   &hmr RGUI K    &trans  &trans
+&trans  &trans  &trans        &trans         &trans          &trans  &trans         &trans         &trans  &trans
+                                             &lt_alt 2 DEL   &mt LCTRL BSPC  &trans  &trans
             >;
         };
 
+        // Conditional layer (L1 + L4): swapped Ctrl/GUI HRMs on Nav, plus DOWN/UP
+        // so L4's J/K HRMs don't bleed through onto arrows.
         layer_5 {
             bindings = <
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-                        &trans  &trans    &trans  &trans
+&trans  &trans  &trans          &trans           &trans    &trans  &trans    &trans  &trans  &trans
+&trans  &trans  &hmnav LGUI F8  &hmnav LCTRL F9  &trans    &trans  &kp DOWN  &kp UP  &trans  &trans
+&trans  &trans  &trans          &trans           &trans    &trans  &trans    &trans  &trans  &trans
+                                                 &trans    &trans  &trans    &trans
             >;
         };
 
+        // Conditional layer (L2 + L4): swapped Ctrl/GUI HRMs on Sym/Num, plus 5/6
+        // so L4's J/K HRMs don't bleed through onto numbers.
         layer_6 {
             bindings = <
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-&trans  &trans  &trans  &trans  &trans    &trans  &trans  &trans  &trans  &trans
-                        &trans  &trans    &trans  &trans
+&trans  &trans  &trans           &trans            &trans    &trans  &trans  &trans  &trans  &trans
+&trans  &trans  &hmhp LGUI HASH  &hmhp LCTRL DLLR  &trans    &trans  &kp N5  &kp N6  &trans  &trans
+&trans  &trans  &trans           &trans            &trans    &trans  &trans  &trans  &trans  &trans
+                                                   &trans    &trans  &trans  &trans
             >;
         };
 
